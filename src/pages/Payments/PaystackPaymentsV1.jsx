@@ -131,6 +131,7 @@ export default function PaystackPaymentsV1() {
               setTransactionData({
                 type: 'credit',
                 amount: getCurrentConvertedPrice(),
+                period: getSubscriptionPeriod(price).toLowerCase(),
                 description: `${getSubscriptionPeriod(price)} VIP Subscription`,
                 category: 'Subscription',
                 plan: getSubscriptionPeriod(price),
@@ -244,6 +245,7 @@ export default function PaystackPaymentsV1() {
             setTransactionData({
               type: 'credit',
               amount: getCurrentConvertedPrice(),
+              period: getSubscriptionPeriod(price).toLowerCase(),
               description: `${getSubscriptionPeriod(price)} VIP Subscription`,
               category: 'Subscription',
               plan: getSubscriptionPeriod(price),

@@ -88,12 +88,21 @@ export const handleUpgrade = async (currentUser, transactionData, setUserData) =
   }
 
   try {
-    const subscriptionPeriod = getSubscriptionPeriod(transactionData.amount);
+    //const subscriptionPeriod = getSubscriptionPeriod(transactionData.amount);
     const userDocRef = doc(db, "users", currentUser.email);
+
+    const capitalizeFirst = (value) => {
+      if (!value) return "";
+      return value.charAt(0).toUpperCase() + value.slice(1);
+    };
+    
+    // Usage in JSX / subscription display
+    const subscriptionLabel = capitalizeFirst;
+    
     
     const newSubData = {
       isPremium: true,
-      subscription: subscriptionPeriod,
+      subscription: capitalizeFirst(transactionData?.period),//subscriptionPeriod,
       subDate: new Date().toISOString(),
     };
 

@@ -124,6 +124,7 @@ export default function PaypalPayments({setTransactionData}) {
       setTransactionData({
         type : 'credit',
         amount : price,
+        period: getSubscriptionPeriod(price).toLowerCase(),
         description : `${getSubscriptionPeriod(price)} VIP Subscription`,
         category : 'Subscription',
         plan: getSubscriptionPeriod(price),

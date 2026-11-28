@@ -109,6 +109,7 @@ export default function KoraPaymentsV1({setTransactionData}) {
           await setTransactionData({
             type: 'credit',
             amount: getCurrentConvertedPrice(),
+            period: getSubscriptionPeriod(price).toLowerCase(),
             description: `${getSubscriptionPeriod(price)} VIP Subscription`,
             category: 'Subscription',
             plan: getSubscriptionPeriod(price),
