@@ -9,7 +9,7 @@ import './App.scss';
 
 // Performance monitoring (optional)
 const reportWebVitals = (metric) => {
-  console.log(metric);
+  //console.log(metric);
   // Send to analytics if needed
 };
 

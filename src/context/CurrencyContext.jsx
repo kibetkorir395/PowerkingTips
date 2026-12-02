@@ -226,7 +226,7 @@ export const CurrencyProvider = ({ children }) => {
                 return;
             }
         } catch (error) {
-            console.log("IPAPI.co failed, trying next method...");
+            //console.log("IPAPI.co failed, trying next method...");
         }
         
         // Try FreeGeoIP
@@ -239,7 +239,7 @@ export const CurrencyProvider = ({ children }) => {
                 return;
             }
         } catch (error) {
-            console.log("FreeGeoIP failed, trying next method...");
+            //console.log("FreeGeoIP failed, trying next method...");
         }
         
         // Try IP-API
@@ -252,7 +252,7 @@ export const CurrencyProvider = ({ children }) => {
                 return;
             }
         } catch (error) {
-            console.log("IP-API failed, using default...");
+            //console.log("IP-API failed, using default...");
         }
         
         // Final fallback - Kenya

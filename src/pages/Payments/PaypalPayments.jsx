@@ -32,7 +32,7 @@ export default function PaypalPayments({setTransactionData}) {
       try {
         paypalButtonsRef.current.close();
       } catch (e) {
-        console.log("Error closing PayPal buttons:", e);
+        //console.log("Error closing PayPal buttons:", e);
       }
       paypalButtonsRef.current = null;
     }
@@ -62,11 +62,9 @@ export default function PaypalPayments({setTransactionData}) {
           clearInterval(checkInterval);
           setIsPaypalLoaded(true);
           setLoadError(false);
-          console.log("PayPal SDK loaded successfully");
         } else if (attempts > 20) {
           clearInterval(checkInterval);
           setLoadError(true);
-          console.error("PayPal Buttons not available after timeout");
         }
       }, 250);
     };
@@ -119,7 +117,6 @@ export default function PaypalPayments({setTransactionData}) {
     setIsProcessing(true);
     try {
       const details = await actions.order.capture();
-      console.log("Payment completed:", details);
 
       setTransactionData({
         type : 'credit',
@@ -161,7 +158,6 @@ export default function PaypalPayments({setTransactionData}) {
 
   // On cancel function
   const onCancel = useCallback(() => {
-    console.log("Payment cancelled");
     setIsProcessing(false);
     Swal.fire({
       title: "Payment Cancelled",

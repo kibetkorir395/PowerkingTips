@@ -298,21 +298,21 @@
             navigator.serviceWorker
               .register(swPath)
               .then((registration) => {
-                console.log(
+                /*console.log(
                   'Service Worker registered with scope:',
                   registration.scope,
                   'Path:',
                   swPath
-                );
+                );*/
                 registered = true;
               })
               .catch((error) => {
-                console.log(
+                /*console.log(
                   'Service Worker registration failed for',
                   swPath,
                   ':',
                   error
-                );
+                );*/
               });
           }
         }
@@ -337,7 +337,7 @@
       if (typeof emailjs !== 'undefined') {
         (function () {
           emailjs.init('K32761TM8kHb3S7Di');
-          console.log('EmailJS initialized');
+          //console.log('EmailJS initialized');
         })();
       }
     </script>

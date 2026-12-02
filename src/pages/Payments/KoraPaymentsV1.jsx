@@ -104,7 +104,6 @@ export default function KoraPaymentsV1({setTransactionData}) {
       const result = await response.json();
 
       if (result && result.data) {
-        console.log(result)
         if(result.data.status === 'success' && result.data.amount === result.data.amount_paid) {
           await setTransactionData({
             type: 'credit',

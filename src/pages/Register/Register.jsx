@@ -67,7 +67,7 @@ export default function Register() {
     
     try {
       // authData contains: { id, first_name, last_name, username, photo_url, auth_date, hash }
-      console.log('Telegram auth data:', authData);
+      //console.log('Telegram auth data:', authData);
       
       // Create a Firebase user with Telegram data
       const telegramId = authData.id;
@@ -104,7 +104,7 @@ export default function Register() {
         }
       }
     } catch (err) {
-      console.error('Telegram auth error:', err);
+      //console.error('Telegram auth error:', err);
       setError('Telegram authentication failed. Please try again.');
     } finally {
       setLoading(false);

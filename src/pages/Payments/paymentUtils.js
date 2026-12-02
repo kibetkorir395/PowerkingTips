@@ -4,79 +4,60 @@ import { db } from "../../config/firebase";
 import { userService } from "../../services/firestore.service";
 import Swal from "sweetalert2";
 
-// Subscription plans mapping for different payment methods
+// ============================================
+// SUBSCRIPTION PLANS
+// ============================================
+// ⚠️ Values here MUST stay in sync with the plan values used by
+// Left untouched to avoid breaking other payment methods that
+// may already reference these numbers.
 export const SUBSCRIPTION_PLANS = {
   shillings: [
-    {
-      id: "daily",
-      value: 250,
-      label: "Daily VIP",
-      price: "KSH 250",
-      period: "Daily",
-    },
-    {
-      id: "weekly",
-      value: 800,
-      label: "7 Days VIP",
-      price: "KSH 800",
-      period: "Weekly",
-    },
-    {
-      id: "monthly",
-      value: 2500,
-      label: "30 Days VIP",
-      price: "KSH 2500",
-      period: "Monthly",
-    },
-    {
-      id: "yearly",
-      value: 8000,
-      label: "1 Year VIP",
-      price: "KSH 8000",
-      period: "Yearly",
-    },
+    { id: "daily",   value: 250,   label: "Daily VIP",   price: "KSH 250",   period: "Daily" },
+    { id: "weekly",  value: 800,   label: "7 Days VIP",  price: "KSH 800",   period: "Weekly" },
+    { id: "monthly", value: 2500,  label: "30 Days VIP", price: "KSH 2500",  period: "Monthly" },
+    { id: "yearly",  value: 8000,  label: "1 Year VIP",  price: "KSH 8000",  period: "Yearly" },
   ],
   dollars: [
-    { id: "2", value: 2, label: "Daily", price: "$2", period: "Daily" },
-    { id: "7", value: 7, label: "Weekly", price: "$7", period: "Weekly" },
-    {
-      id: "20",
-      value: 20,
-      label: "Monthly",
-      price: "$23",
-      period: "Monthly",
-    },
-    { id: "65", value: 65, label: "Yearly", price: "$65", period: "Yearly" },
+    { id: "2",  value: 2,  label: "Daily",   price: "$2",  period: "Daily" },
+    { id: "7",  value: 7,  label: "Weekly",  price: "$7",  period: "Weekly" },
+    { id: "20", value: 20, label: "Monthly", price: "$23", period: "Monthly" },
+    { id: "65", value: 65, label: "Yearly",  price: "$65", period: "Yearly" },
   ],
 };
 
-// Get subscription period based on price
+// ============================================
+// PRICE → PERIOD
+// ============================================
+// Kept "Weekly" fallback unchanged so other callers behave as before.
 export const getSubscriptionPeriod = (price) => {
   if (price === 250 || price === 2) return "Daily";
   if (price === 800 || price === 7) return "Weekly";
-  if (price === 2500 || price === 20) return "Monthly";
+  if (price === 2500 || price === 20 || price === 50000) return "Monthly";
   if (price === 8000 || price === 65) return "Yearly";
   return "Weekly";
 };
 
-
-// Add transaction record
+// ============================================
+// TRANSACTIONS
+// ============================================
+// Unchanged signature: (userEmail, transactionData)
 export const addTransaction = async (userEmail, transactionData) => {
   try {
     const { transactionService } = await import("../../services/firestore.service");
     return await transactionService.addTransaction(userEmail, {
       ...transactionData,
       timestamp: new Date().toISOString(),
-      id: `txn_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`
+      id: `txn_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
     });
   } catch (error) {
     console.error("Error adding transaction:", error);
-    // Don't throw - allow the upgrade to complete even if transaction logging fails
     return null;
   }
 };
 
-// Handle user upgrade after successful payment
+// ============================================
+// UPGRADE
+// ============================================
 export const handleUpgrade = async (currentUser, transactionData, setUserData) => {
   if (!currentUser || !currentUser.uid) {
     Swal.fire({
@@ -88,25 +69,19 @@ export const handleUpgrade = async (currentUser, transactionData, setUserData) =
   }
 
   try {
-    //const subscriptionPeriod = getSubscriptionPeriod(transactionData.amount);
     const userDocRef = doc(db, "users", currentUser.email);
 
     const capitalizeFirst = (value) => {
       if (!value) return "";
       return value.charAt(0).toUpperCase() + value.slice(1);
     };
-    
-    // Usage in JSX / subscription display
-    const subscriptionLabel = capitalizeFirst;
-    
-    
+
     const newSubData = {
       isPremium: true,
-      subscription: capitalizeFirst(transactionData?.period),//subscriptionPeriod,
+      subscription: capitalizeFirst(transactionData?.period),
       subDate: new Date().toISOString(),
     };
 
-    // Update Firestore
     await setDoc(userDocRef, newSubData, { merge: true });
 
     // Refresh user data
@@ -116,12 +91,12 @@ export const handleUpgrade = async (currentUser, transactionData, setUserData) =
       setUserData(updatedUser);
     }
 
-    // Add transaction record (non-blocking)
-    await addTransaction(currentUser.uid, transactionData).catch((error) => {
+    // ✅ FIX: pass email (not uid). addTransaction's contract is userEmail.
+    // Also non-blocking via internal try/catch in addTransaction.
+    await addTransaction(currentUser.email, transactionData).catch((error) => {
       console.warn("Transaction logging failed:", error);
     });
 
-    // Return the fetched user or the merged data instead of the void setDoc result
     return updatedUser || newSubData;
   } catch (error) {
     console.error("Upgrade error:", error);
@@ -135,8 +110,9 @@ export const handleUpgrade = async (currentUser, transactionData, setUserData) =
   }
 };
 
-
-// Format phone number for M-Pesa
+// ============================================
+// PHONE HELPERS — unchanged
+// ============================================
 export const formatPhoneNumber = (phone) => {
   let p = phone.toString().replace(/\D/g, "");
 
@@ -155,7 +131,6 @@ export const formatPhoneNumber = (phone) => {
   return p;
 };
 
-// Validate Kenyan phone number
 export const isValidPhoneNumber = (phone) => {
   let p = phone.toString().replace(/\D/g, "");
 
@@ -167,16 +142,9 @@ export const isValidPhoneNumber = (phone) => {
   return isValidKenyan;
 };
 
-
 // ============================================
-// RECURRING SUBSCRIPTION UTILITIES
+// RECURRING SUBSCRIPTION UTILITIES — unchanged
 // ============================================
-
-/**
- * Calculate subscription end date based on period
- * @param {string} period - "Daily", "Weekly", "Monthly", "Yearly"
- * @returns {Date} - End date
- */
 export const calculateSubscriptionEndDate = (period) => {
   const now = new Date();
   switch (period) {
@@ -193,69 +161,42 @@ export const calculateSubscriptionEndDate = (period) => {
   }
 };
 
-/**
- * Check if subscription is still valid
- * @param {Object} userData - User data object
- * @returns {boolean} - True if subscription is valid
- */
 export const isSubscriptionValid = (userData) => {
   if (!userData?.isPremium || !userData?.subDate || !userData?.subscription) {
     return false;
   }
-  
   const currentTime = new Date();
   const subDate = new Date(userData.subDate);
   const timeDiff = currentTime - subDate;
   const daysDiff = timeDiff / (1000 * 60 * 60 * 24);
-  
+
   switch (userData.subscription) {
-    case "Daily":
-      return daysDiff <= 1;
-    case "Weekly":
-      return daysDiff <= 7;
-    case "Monthly":
-      return daysDiff <= 30;
-    case "Yearly":
-      return daysDiff <= 365;
-    default:
-      return false;
+    case "Daily":   return daysDiff <= 1;
+    case "Weekly":  return daysDiff <= 7;
+    case "Monthly": return daysDiff <= 30;
+    case "Yearly":  return daysDiff <= 365;
+    default:        return false;
   }
 };
 
-/**
- * Get remaining days for subscription
- * @param {Object} userData - User data object
- * @returns {number} - Remaining days (0 if expired or not premium)
- */
 export const getRemainingSubscriptionDays = (userData) => {
   if (!userData?.isPremium || !userData?.subDate || !userData?.subscription) {
     return 0;
   }
-  
   const currentTime = new Date();
   const subDate = new Date(userData.subDate);
   const timeDiff = currentTime - subDate;
   const daysDiff = timeDiff / (1000 * 60 * 60 * 24);
-  
+
   switch (userData.subscription) {
-    case "Daily":
-      return Math.max(0, 1 - daysDiff);
-    case "Weekly":
-      return Math.max(0, 7 - daysDiff);
-    case "Monthly":
-      return Math.max(0, 30 - daysDiff);
-    case "Yearly":
-      return Math.max(0, 365 - daysDiff);
-    default:
-      return 0;
+    case "Daily":   return Math.max(0, 1 - daysDiff);
+    case "Weekly":  return Math.max(0, 7 - daysDiff);
+    case "Monthly": return Math.max(0, 30 - daysDiff);
+    case "Yearly":  return Math.max(0, 365 - daysDiff);
+    default:        return 0;
   }
 };
 
-/**
- * Auto-update expired subscriptions
- * @param {Object} userData - User data object
- * @param {Function} updateCallback - Callback to update user data
- */
 export const autoUpdateExpiredSubscription = async (userData, updateCallback) => {
   if (!isSubscriptionValid(userData) && userData?.isPremium) {
     try {

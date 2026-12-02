@@ -123,8 +123,6 @@ export default function FlutterwavePayments({setTransactionData}) {
     try {
       handleFlutterPayment({
         callback: (response) => {
-          console.log("Payment response:", response);
-          
           // Check if payment was successful
           if (response.status === "successful") {
             Swal.fire({
@@ -175,7 +173,6 @@ export default function FlutterwavePayments({setTransactionData}) {
           }
         },
         onClose: () => {
-          console.log("Payment modal closed");
           setProcessing(false);
         },
       });

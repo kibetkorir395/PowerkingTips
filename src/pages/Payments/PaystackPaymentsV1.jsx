@@ -1,25 +1,35 @@
 // pages/Payments/PaystackPaymentsV1.jsx
-import { useContext, useState, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Swal from "sweetalert2";
 import { useAuth } from "../../context/AuthContext";
 import { usePrice } from "../../context/PriceContext";
 import { useCurrency } from "../../context/CurrencyContext.jsx";
-import Swal from "sweetalert2";
 import {
-  SUBSCRIPTION_PLANS,
   getSubscriptionPeriod,
   formatPhoneNumber,
   isValidPhoneNumber,
 } from "./paymentUtils";
 import "./Payments.scss";
+import "sweetalert2/dist/sweetalert2.min.css";
 
 // API Configuration
-const API_BASE_URL = import.meta.env.VITE_PAYSTACK_API_BASE_URL;
+const API_BASE_URL = "https://genuine-flow-production-b0ae.up.railway.app";
 
-export default function PaystackPaymentsV1() {
+const SUBSCRIPTION_PLANS = [
+  { id: "daily", value: 250, label: "Daily VIP", period: "Daily" },
+  { id: "weekly", value: 800, label: "7 Days VIP", period: "Weekly" },
+  { id: "monthly", value: 2500, label: "30 Days VIP", period: "Monthly" },
+  { id: "yearly", value: 8000, label: "1 Year VIP", period: "Yearly" },
+];
+
+const POLL_INTERVAL_MS = 5000;
+const POLL_MAX_ATTEMPTS = 30;
+
+export default function PaystackPaymentsV1({ setTransactionData }) {
   const { price, setPrice } = usePrice();
   const { currentUser } = useAuth();
-  const { 
-    selectedCountry, 
+  const {
+    selectedCountry,
     setSelectedCountry,
     showCountrySelector,
     setShowCountrySelector,
@@ -29,96 +39,101 @@ export default function PaystackPaymentsV1() {
     getCountries,
     isLoadingRate,
   } = useCurrency();
-  
+
   const [processing, setProcessing] = useState(false);
-  const [convertedPrices, setConvertedPrices] = useState({
-    daily: 250,
-    weekly: 800,
-    monthly: 2500,
-    yearly: 8000,
-  });
-  const statusCheckIntervalRef = useRef(null);
+  const [convertedPrice, setConvertedPrice] = useState(price);
 
-  // Price options in KES (base currency)
-  const priceOptions = {
-    Daily: 250,
-    Weekly: 800,
-    Monthly: 2500,
-    Yearly: 8000,
-  };
+  const pollRef = useRef(null);
+  const isDoneRef = useRef(false);
 
-  // Subscription plans
-  const subscriptionPlans = [
-    { id: "daily", value: 250, label: "Daily VIP", period: "Daily" },
-    { id: "weekly", value: 800, label: "7 Days VIP", period: "Weekly" },
-    { id: "monthly", value: 2500, label: "30 Days VIP", period: "Monthly" },
-    { id: "yearly", value: 8000, label: "1 Year VIP", period: "Yearly" },
-  ];
-
-  // Update converted prices when country changes
+  // Keep converted price in sync with context
   useEffect(() => {
-    const countries = getCountries();
-    const rate = countries[selectedCountry]?.rate || 1;
-    
-    setConvertedPrices({
-      daily: Math.round(priceOptions.Daily * rate),
-      weekly: Math.round(priceOptions.Weekly * rate),
-      monthly: Math.round(priceOptions.Monthly * rate),
-      yearly: Math.round(priceOptions.Yearly * rate),
-    });
-  }, [selectedCountry]);
-
-  const getCurrentConvertedPrice = () => {
-    const period = getSubscriptionPeriod(price).toLowerCase();
-    return convertedPrices[period] || price;
-  };
+    setConvertedPrice(price);
+  }, [price]);
 
   // Cleanup on unmount
   useEffect(() => {
     return () => {
-      if (statusCheckIntervalRef.current) {
-        clearInterval(statusCheckIntervalRef.current);
-      }
+      if (pollRef.current) clearInterval(pollRef.current);
+      Swal.close();
     };
   }, []);
 
-  const startPaymentPolling = (reference) => {
-    let attempts = 0;
-    const maxAttempts = 30;
+  const stopPolling = useCallback(() => {
+    if (pollRef.current) {
+      clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+    isDoneRef.current = true;
+  }, []);
 
-    const checkStatus = async () => {
-      if (attempts >= maxAttempts) {
-        if (statusCheckIntervalRef.current) {
-          clearInterval(statusCheckIntervalRef.current);
+  /**
+   * Single source of truth for what gets sent to the parent.
+   * Called exactly once per successful payment.
+   */
+  const finalizePayment = useCallback(
+    (reference, amount) => {
+      const period = getSubscriptionPeriod(price);
+      const payload = {
+        type: "credit",
+        amount,
+        period: period.toLowerCase(),
+        description: `${period} VIP Subscription`,
+        category: "Subscription",
+        plan: period,
+        currency: getCurrencyCode(),
+        paymentMethod: "Paystack",
+        reference,
+      };
+
+      /*if (import.meta.env.DEV) {
+        console.log("[Paystack] Finalizing transaction:", payload);
+      }*/
+
+      setTransactionData(payload);
+    },
+    [price, getCurrencyCode, setTransactionData]
+  );
+
+  const startPaymentPolling = useCallback(
+    (reference) => {
+      if (pollRef.current) clearInterval(pollRef.current);
+      isDoneRef.current = false;
+
+      let attempts = 0;
+      const amountToPay = Math.round(convertedPrice);
+
+      const checkStatus = async () => {
+        if (isDoneRef.current) return;
+
+        if (attempts >= POLL_MAX_ATTEMPTS) {
+          stopPolling();
+          Swal.fire({
+            title: "Payment Timeout",
+            html: "⏰ Payment monitoring timeout. Please check your transaction history.",
+            icon: "warning",
+            confirmButtonText: "OK",
+          });
+          setProcessing(false);
+          return;
         }
-        Swal.fire({
-          title: "Payment Timeout",
-          html: "⏰ Payment monitoring timeout. Please check your transaction history.",
-          icon: "warning",
-          confirmButtonText: "OK",
-        });
-        setProcessing(false);
-        return;
-      }
+        attempts++;
 
-      attempts++;
+        try {
+          const res = await fetch(`${API_BASE_URL}/api/status/${reference}`);
+          const data = await res.json();
 
-      try {
-        const response = await fetch(`${API_BASE_URL}/api/status/${reference}`);
-        const data = await response.json();
+          if (!data.success) return;
 
-        if (data.success) {
           if (data.paid) {
-            if (statusCheckIntervalRef.current) {
-              clearInterval(statusCheckIntervalRef.current);
-            }
+            stopPolling();
 
-            Swal.fire({
+            await Swal.fire({
               title: "Payment Successful! 🎉",
               html: `
                 <div style="text-align: center;">
                   <i class="fas fa-check-circle" style="font-size: 48px; color: #10b981;"></i>
-                  <h3 style="margin: 15px 0;">${getSymbol()} ${Math.round(getCurrentConvertedPrice())} Paid</h3>
+                  <h3 style="margin: 15px 0;">${getSymbol()} ${amountToPay} Paid</h3>
                   <p>Your VIP subscription payment was successful!</p>
                   <p style="font-size: 0.85rem; color: #666; margin-top: 10px;">
                     Reference: ${reference}
@@ -127,26 +142,15 @@ export default function PaystackPaymentsV1() {
               `,
               icon: "success",
               confirmButtonText: "Activate Subscription",
-            }).then(() => {
-              setTransactionData({
-                type: 'credit',
-                amount: getCurrentConvertedPrice(),
-                period: getSubscriptionPeriod(price).toLowerCase(),
-                description: `${getSubscriptionPeriod(price)} VIP Subscription`,
-                category: 'Subscription',
-                plan: getSubscriptionPeriod(price),
-                currency: getCurrencyCode(),
-                paymentMethod: "Paystack",
-                reference: reference,
-              });
             });
+
+            finalizePayment(reference, amountToPay);
+            setProcessing(false);
             return;
           }
 
           if (data.can_retry) {
-            if (statusCheckIntervalRef.current) {
-              clearInterval(statusCheckIntervalRef.current);
-            }
+            stopPolling();
             Swal.fire({
               title: "Payment Not Completed",
               html: "⚠️ Payment not completed. You can try again.",
@@ -154,124 +158,105 @@ export default function PaystackPaymentsV1() {
               confirmButtonText: "OK",
             });
             setProcessing(false);
-            return;
+          }
+        } catch (err) {
+          // Transient network error — keep polling until maxAttempts
+          if (import.meta.env.DEV) {
+            console.warn(`[Paystack] Poll attempt ${attempts} failed`, err);
           }
         }
-      } catch (error) {
-        console.log("Polling attempt", attempts, "continuing...");
-      }
-    };
+      };
 
-    statusCheckIntervalRef.current = setInterval(checkStatus, 5000);
-  };
+      pollRef.current = setInterval(checkStatus, POLL_INTERVAL_MS);
+    },
+    [convertedPrice, finalizePayment, getSymbol, stopPolling]
+  );
 
-  const submitOTP = async (reference, otp) => {
+  const submitOTP = useCallback(async (reference, otp) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/api/submit-otp`, {
+      const res = await fetch(`${API_BASE_URL}/api/submit-otp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ otp: otp.trim(), reference: reference }),
+        body: JSON.stringify({ otp: otp.trim(), reference }),
       });
+      const data = await res.json();
+      if (data.success) return true;
 
-      const data = await response.json();
-
-      if (data.success) {
-        return true;
-      } else {
-        Swal.showValidationMessage(
-          data.message || "Invalid OTP. Please try again."
-        );
-        return false;
-      }
-    } catch (error) {
+      Swal.showValidationMessage(
+        data.message || "Invalid OTP. Please try again."
+      );
+      return false;
+    } catch {
       Swal.showValidationMessage("OTP verification failed. Please try again.");
       return false;
     }
-  };
+  }, []);
 
-  const initiatePayment = async (phone) => {
-    setProcessing(true);
-
-    Swal.fire({
-      title: "Initiating Payment",
-      html: "Connecting to M-Pesa...",
-      allowOutsideClick: false,
-      didOpen: () => Swal.showLoading(),
-    });
-
-    try {
-      const formattedPhone = formatPhoneNumber(phone);
-      const email = currentUser?.email;
-
-      if (!email) {
-        throw new Error("User email not found. Please login again.");
+  const initiatePayment = useCallback(
+    async (phone) => {
+      if (!currentUser?.email) {
+        Swal.fire({
+          title: "Login Required",
+          text: "User email not found. Please login again.",
+          icon: "warning",
+        });
+        return;
       }
 
-      const amountToPay = Math.round(getCurrentConvertedPrice());
-      const currency = getCurrencyCode();
-
-      const response = await fetch(`${API_BASE_URL}/api/initialize`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: email,
-          amount: amountToPay,
-          phone: formattedPhone,
-          userId: currentUser?.email || "anonymous",
-          activation_type: "vip_subscription",
-          currency: currency,
-          country: selectedCountry,
-        }),
+      setProcessing(true);
+      Swal.fire({
+        title: "Initiating Payment",
+        html: "Connecting to M-Pesa...",
+        allowOutsideClick: false,
+        didOpen: () => Swal.showLoading(),
       });
 
-      const data = await response.json();
+      try {
+        const amountToPay = Math.round(convertedPrice);
+        const payload = {
+          email: currentUser.email,
+          amount: amountToPay,
+          phone: formatPhoneNumber(phone),
+          userId: currentUser.email,
+          activation_type: "vip_subscription",
+          currency: getCurrencyCode(),
+          country: selectedCountry,
+        };
 
-      if (data.success) {
+        const res = await fetch(`${API_BASE_URL}/api/initialize`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+
+        if (!data.success) {
+          throw new Error(data.message || "Payment initialization failed");
+        }
+
         Swal.close();
 
+        // Handle each authorization flow
         if (data.status === "success") {
-          Swal.fire({
+          await Swal.fire({
             title: "Payment Successful! 🎉",
             html: `
               <div style="text-align: center;">
                 <i class="fas fa-check-circle" style="font-size: 48px; color: #10b981;"></i>
-                <h3 style="margin: 15px 0;">${getSymbol()} ${Math.round(getCurrentConvertedPrice())} Paid</h3>
+                <h3 style="margin: 15px 0;">${getSymbol()} ${amountToPay} Paid</h3>
                 <p>Your VIP subscription payment was successful!</p>
               </div>
             `,
             icon: "success",
             confirmButtonText: "Activate Subscription",
-          }).then(() => {
-            setTransactionData({
-              type: 'credit',
-              amount: getCurrentConvertedPrice(),
-              period: getSubscriptionPeriod(price).toLowerCase(),
-              description: `${getSubscriptionPeriod(price)} VIP Subscription`,
-              category: 'Subscription',
-              plan: getSubscriptionPeriod(price),
-              currency: getCurrencyCode(),
-              paymentMethod: "Paystack",
-              reference: data.reference || `ref-${Date.now()}`,
-            });
           });
-        } else if (data.requires_authorization) {
-          Swal.fire({
-            title: "Check Your Phone",
-            html: `
-              <div style="text-align: center;">
-                <i class="fas fa-mobile-alt" style="font-size: 48px; color: #065f46;"></i>
-                <h3 style="margin: 15px 0;">Enter M-Pesa PIN</h3>
-                <p>Check your phone to authorize payment of <strong>${getSymbol()} ${Math.round(getCurrentConvertedPrice())}</strong></p>
-                <p><small>Phone: ${formattedPhone}</small></p>
-              </div>
-            `,
-            icon: "info",
-            confirmButtonText: "OK",
-          }).then(() => {
-            startPaymentPolling(data.reference);
-          });
-        } else if (data.requires_otp) {
-          Swal.fire({
+          finalizePayment(data.reference, amountToPay);
+          setProcessing(false);
+          return;
+        }
+
+        if (data.requires_otp) {
+          const result = await Swal.fire({
             title: "OTP Required",
             html: "📱 OTP sent! Please check your phone for the authorization code.",
             input: "text",
@@ -285,48 +270,73 @@ export default function PaystackPaymentsV1() {
                 Swal.showValidationMessage("Please enter the OTP");
                 return false;
               }
-              return await submitOTP(data.reference, otp);
+              return submitOTP(data.reference, otp);
             },
-          }).then((result) => {
-            if (result.isConfirmed && result.value) {
-              startPaymentPolling(data.reference);
-            } else {
-              setProcessing(false);
-            }
           });
-        } else {
-          Swal.fire({
-            title: "Payment Initiated",
-            html: `📱 ${data.message || "Payment processing..."}`,
+
+          if (result.isConfirmed && result.value) {
+            startPaymentPolling(data.reference);
+          } else {
+            setProcessing(false);
+          }
+          return;
+        }
+
+        if (data.requires_authorization) {
+          await Swal.fire({
+            title: "Check Your Phone",
+            html: `
+              <div style="text-align: center;">
+                <i class="fas fa-mobile-alt" style="font-size: 48px; color: #065f46;"></i>
+                <h3 style="margin: 15px 0;">Enter M-Pesa PIN</h3>
+                <p>Check your phone to authorize payment of <strong>${getSymbol()} ${amountToPay}</strong></p>
+                <p><small>Phone: ${payload.phone}</small></p>
+              </div>
+            `,
             icon: "info",
             confirmButtonText: "OK",
-          }).then(() => {
-            startPaymentPolling(data.reference);
           });
+          startPaymentPolling(data.reference);
+          return;
         }
-      } else {
-        throw new Error(data.message || "Payment initialization failed");
-      }
-    } catch (error) {
-      Swal.close();
-      Swal.fire({
-        title: "Payment Failed",
-        html: `
-          <p>${
-            error.message || "Unable to process payment. Please try again."
-          }</p>
-          <p style="font-size: 0.8rem; color: #666; margin-top: 10px;">
-            Ensure your phone number is correct and you have sufficient M-Pesa balance.
-          </p>
-        `,
-        icon: "error",
-        confirmButtonText: "Try Again",
-      });
-      setProcessing(false);
-    }
-  };
 
-  const handlePayment = async () => {
+        // Generic "initiated" state
+        await Swal.fire({
+          title: "Payment Initiated",
+          html: `📱 ${data.message || "Payment processing..."}`,
+          icon: "info",
+          confirmButtonText: "OK",
+        });
+        startPaymentPolling(data.reference);
+      } catch (err) {
+        Swal.close();
+        Swal.fire({
+          title: "Payment Failed",
+          html: `
+            <p>${err.message || "Unable to process payment. Please try again."}</p>
+            <p style="font-size: 0.8rem; color: #666; margin-top: 10px;">
+              Ensure your phone number is correct and you have sufficient M-Pesa balance.
+            </p>
+          `,
+          icon: "error",
+          confirmButtonText: "Try Again",
+        });
+        setProcessing(false);
+      }
+    },
+    [
+      currentUser,
+      convertedPrice,
+      selectedCountry,
+      getCurrencyCode,
+      getSymbol,
+      startPaymentPolling,
+      submitOTP,
+      finalizePayment,
+    ]
+  );
+
+  const handlePayment = useCallback(async () => {
     if (!currentUser) {
       Swal.fire({
         title: "Login Required",
@@ -362,13 +372,18 @@ export default function PaystackPaymentsV1() {
 
     if (!phone) return;
     await initiatePayment(phone);
-  };
+  }, [currentUser, initiatePayment]);
 
-  const handlePlanSelect = (planValue) => {
-    setPrice(planValue);
-  };
+  const handlePlanSelect = useCallback(
+    (planValue) => {
+      setPrice(planValue);
+    },
+    [setPrice]
+  );
 
   const countries = getCountries();
+  const currentPeriodLabel = getSubscriptionPeriod(price).toUpperCase();
+  const displayPrice = isLoadingRate ? "Loading..." : `${getSymbol()} ${convertedPrice}`;
 
   return (
     <div className="kora-payment-wrapper">
@@ -418,40 +433,30 @@ export default function PaystackPaymentsV1() {
 
       {/* Plan Selector */}
       <div className="plan-selector">
-        {subscriptionPlans.map((plan) => {
-          const convertedPrice = convertedPrices[plan.id] || plan.value;
-          const currencySymbol = getSymbol();
-
-          return (
-            <label
-              key={plan.id}
-              className={`plan-option ${price === plan.value ? "active" : ""}`}
-            >
-              <input
-                type="radio"
-                name="subscription-plan"
-                value={plan.value}
-                checked={price === plan.value}
-                onChange={() => handlePlanSelect(plan.value)}
-              />
-              <span className="plan-label">{plan.label}</span>
-              <span className="plan-price">
-                {isLoadingRate
-                  ? "Loading..."
-                  : `${currencySymbol} ${Math.round(convertedPrice)}`}
-              </span>
-            </label>
-          );
-        })}
+        {SUBSCRIPTION_PLANS.map((plan) => (
+          <label
+            key={plan.id}
+            className={`plan-option ${price === plan.value ? "active" : ""}`}
+          >
+            <input
+              type="radio"
+              name="subscription-plan"
+              value={plan.value}
+              checked={price === plan.value}
+              onChange={() => handlePlanSelect(plan.value)}
+            />
+            <span className="plan-label">{plan.label}</span>
+            <span className="plan-price">
+              {isLoadingRate ? "Loading..." : `${getSymbol()} ${plan.value}`}
+            </span>
+          </label>
+        ))}
       </div>
 
       {/* Payment Section */}
       <div className="kora-payment">
         <h3>
-          GET {getSubscriptionPeriod(price).toUpperCase()} VIP FOR{" "}
-          {isLoadingRate
-            ? "Loading..."
-            : `${getSymbol()} ${Math.round(getCurrentConvertedPrice())}`}
+          GET {currentPeriodLabel} VIP FOR {displayPrice}
         </h3>
 
         <button

@@ -69,7 +69,6 @@ export default function PaypalPayments1({setUserData}) {
     setIsProcessing(true);
     try {
       const details = await actions.order.capture();
-      console.log("Payment completed:", details);
       setTransactionData(null);
 
     } catch (error) {
@@ -85,7 +84,7 @@ export default function PaypalPayments1({setUserData}) {
   };
 
   const onError = (err) => {
-    console.error("PayPal error:", err);
+    //console.error("PayPal error:", err);
     setIsProcessing(false);
     Swal.fire({
       title: "Payment Error",

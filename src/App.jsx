@@ -40,10 +40,10 @@ function App() {
         navigator.serviceWorker
           .register('/service-worker.js')
           .then((reg) => {
-            console.log('SW registered:', reg.scope);
+            //console.log('SW registered:', reg.scope);
           })
           .catch((err) => {
-            console.log('SW registration failed:', err);
+            //console.log('SW registration failed:', err);
           });
       });
     }

@@ -230,7 +230,7 @@ export const userService = {
         lastDoc: lastVisible, // Return last document for next pagination request
       };
     } catch (error) {
-      console.error("Error fetching users:", error);
+      //console.error("Error fetching users:", error);
       return { users: [], hasMore: false, lastDoc: null };
     }
   },
@@ -347,7 +347,7 @@ export const tipsService = {
 // Transaction Service
 export const transactionService = {
   async addTransaction(userEmail, transaction) {
-    const userRef = doc(db, "users", userEmail);
+    const userRef = doc(db, "users", userEmail.trim());
     const newTransaction = {
       id: `${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
       ...transaction,

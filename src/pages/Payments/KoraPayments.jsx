@@ -83,18 +83,16 @@ export default function KoraPayments({setTransactionData}) {
     script.async = true;
 
     script.onload = () => {
-      console.log("Kora script loaded");
       scriptLoadedRef.current = true;
       setTimeout(() => {
         if (window.Korapay) {
           setKoraLoaded(true);
-          console.log("Korapay initialized");
         }
       }, 500);
     };
 
     script.onerror = (err) => {
-      console.error("Failed to load Kora script:", err);
+      //console.error("Failed to load Kora script:", err);
     };
 
     document.head.appendChild(script);
@@ -159,11 +157,9 @@ export default function KoraPayments({setTransactionData}) {
       },
       narration: `${getSubscriptionPeriod(price)} VIP Subscription`,
       onClose: () => {
-        console.log("Payment modal closed");
         setProcessing(false);
       },
       onSuccess: (data) => {
-        console.log("Payment successful:", data);
         setProcessing(false);
         setTransactionData({
           type: 'credit',
@@ -178,7 +174,7 @@ export default function KoraPayments({setTransactionData}) {
         });
       },
       onFailed: (data) => {
-        console.error("Payment failed:", data);
+        //console.error("Payment failed:", data);
         setProcessing(false);
         Swal.fire({
           title: "Payment Failed",
@@ -192,7 +188,7 @@ export default function KoraPayments({setTransactionData}) {
     try {
       window.Korapay.initialize(paymentOptions);
     } catch (error) {
-      console.error("Kora payment error:", error);
+      //console.error("Kora payment error:", error);
       setProcessing(false);
       Swal.fire({
         title: "Payment Error",

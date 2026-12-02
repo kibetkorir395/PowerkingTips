@@ -16,7 +16,7 @@ export default function CryptoPayments({setTransactionData}) {
   const { price, setPrice } = usePrice();
   const { currentUser } = useAuth();
   const [currenciesArr, setCurrenciesArr] = useState(null);
-  const [selectedCurrency, setSelectedCurrency] = useState("DAI"); // Changed from TUSD
+  const [selectedCurrency, setSelectedCurrency] = useState("BTC");
   const addressRef = useRef();
   const [copied, setCopied] = useState(false);
   const [payAmount, setPayAmount] = useState("");
@@ -58,11 +58,8 @@ export default function CryptoPayments({setTransactionData}) {
         order_id: `VIP-${getSubscriptionPeriod(price)}-${Date.now()}`,
         order_description: `${getSubscriptionPeriod(price)} VIP Subscription`,
       };
-
-      console.log("Creating payment with params:", params);
       
       const response = await npApi.createPayment(params);
-      console.log("Payment response:", response);
 
       if (!response || !response.pay_address) {
         throw new Error("Invalid response from payment provider");
@@ -109,7 +106,6 @@ export default function CryptoPayments({setTransactionData}) {
       );
 
       const data = await response.json();
-      console.log("Payment status:", data);
 
       const status = data.payment_status;
 

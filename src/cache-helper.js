@@ -9,13 +9,13 @@ const clearBrowserCache = async () => {
       const cacheKeys = await caches.keys();
       await Promise.all(
         cacheKeys.map(key => {
-          console.log(`Clearing cache: ${key}`);
+          //console.log(`Clearing cache: ${key}`);
           return caches.delete(key);
         })
       );
-      console.log('All caches cleared successfully');
+      //console.log('All caches cleared successfully');
     } catch (error) {
-      console.error('Error clearing caches:', error);
+      //console.error('Error clearing caches:', error);
     }
   }
 };
@@ -36,9 +36,9 @@ const clearStorages = () => {
       }
     });
     
-    console.log('Storages cleared successfully');
+    //console.log('Storages cleared successfully');
   } catch (error) {
-    console.error('Error clearing storages:', error);
+    //console.error('Error clearing storages:', error);
   }
 };
 

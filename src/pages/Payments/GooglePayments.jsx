@@ -78,7 +78,6 @@ export default function GooglePayments({setTransactionData}) {
   };
 
   const onPaymentAuthorized = (paymentData) => {
-    console.log("Payment authorized:", paymentData);
     return new Promise((resolve) => {
       setTimeout(() => {
         resolve({ transactionState: "SUCCESS" });
@@ -87,7 +86,6 @@ export default function GooglePayments({setTransactionData}) {
   };
 
   const handleLoadPaymentData = async (paymentData) => {
-    console.log("Payment data:", paymentData);
     setProcessing(true);
 
     try {
@@ -103,7 +101,6 @@ export default function GooglePayments({setTransactionData}) {
         reference: `VIP-${getSubscriptionPeriod(price)}-${Date.now()}`,
       });
     } catch (error) {
-      console.error("Upgrade error:", error);
       Swal.fire({
         title: "Error",
         text: "Payment was successful but upgrade failed. Please contact support.",
@@ -116,7 +113,6 @@ export default function GooglePayments({setTransactionData}) {
   };
 
   const handleCancel = (reason) => {
-    console.log("Payment cancelled:", reason);
     Swal.fire({
       title: "Payment Cancelled",
       text: "You cancelled the payment process.",

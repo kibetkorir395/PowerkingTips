@@ -30,7 +30,7 @@ export default function Pricing() {
     } = useCurrency();
     
     const [convertedPrices, setConvertedPrices] = useState({
-        silver: 250,
+        silver: 10,
         gold: 800,
         platinum: 2500
     });
@@ -61,7 +61,7 @@ export default function Pricing() {
             id: 1,
             title: "Silver",
             price: 250,
-            basePrice: 250,
+            basePrice:250,
             duration: "/Day",
             icon: <AccessTime />,
             color: "#A8A8A8",
