@@ -13,7 +13,7 @@ import "./Payments.scss";
 import "sweetalert2/dist/sweetalert2.min.css";
 
 // API Configuration
-const API_BASE_URL = "https://genuine-flow-production-b0ae.up.railway.app";
+const API_BASE_URL = import.meta.env.VITE_PAYSTACK_API_BASE_URL;
 
 const SUBSCRIPTION_PLANS = [
   { id: "daily", value: 250, label: "Daily VIP", period: "Daily" },
