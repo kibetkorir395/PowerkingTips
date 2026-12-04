@@ -1,20 +1,26 @@
 // components/Payments/GooglePayments.js
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { usePrice } from "../../context/PriceContext";
 import { useCurrency } from "../../context/CurrencyContext.jsx";
 import GooglePayButton from "@google-pay/button-react";
-import {
-  getSubscriptionPeriod
-} from "./paymentUtils";
+import { getSubscriptionPeriod } from "./paymentUtils";
 import Swal from "sweetalert2";
 import "./Payments.scss";
+import "sweetalert2/dist/sweetalert2.min.css";
 
-export default function GooglePayments({setTransactionData}) {
+const SUBSCRIPTION_PLANS = [
+  { id: "daily", value: 250, label: "Daily VIP", period: "Daily" },
+  { id: "weekly", value: 800, label: "7 Days VIP", period: "Weekly" },
+  { id: "monthly", value: 2500, label: "30 Days VIP", period: "Monthly" },
+  { id: "yearly", value: 8000, label: "1 Year VIP", period: "Yearly" },
+];
+
+export default function GooglePayments({ setTransactionData }) {
   const { price, setPrice } = usePrice();
   const { currentUser } = useAuth();
-  const { 
-    selectedCountry, 
+  const {
+    selectedCountry,
     setSelectedCountry,
     showCountrySelector,
     setShowCountrySelector,
@@ -24,118 +30,92 @@ export default function GooglePayments({setTransactionData}) {
     getCountries,
     isLoadingRate,
   } = useCurrency();
-  
+
   const [processing, setProcessing] = useState(false);
-  const [convertedPrices, setConvertedPrices] = useState({
-    daily: 250,
-    weekly: 800,
-    monthly: 2500,
-    yearly: 8000,
-  });
 
-  // Base price options in KES
-  const priceOptions = {
-    Daily: 250,
-    Weekly: 800,
-    Monthly: 2500,
-    Yearly: 8000,
-  };
+  // Guard so we only finalize once per checkout
+  const isDoneRef = useRef(false);
 
-  // Subscription plans display
-  const subscriptionPlans = [
-    { id: "daily", value: 250, label: "Daily VIP", period: "Daily" },
-    { id: "weekly", value: 800, label: "Weekly VIP", period: "Weekly" },
-    { id: "monthly", value: 2500, label: "Monthly VIP", period: "Monthly" },
-    { id: "yearly", value: 8000, label: "Yearly VIP", period: "Yearly" },
-  ];
-
-  // Initialize price
+  // Reset the guard whenever the user changes plan
   useEffect(() => {
-    setPrice(subscriptionPlans[0].value);
+    isDoneRef.current = false;
+  }, [price]);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      Swal.close();
+    };
   }, []);
 
-  // Update converted prices when country changes
-  useEffect(() => {
-    const countries = getCountries();
-    const rate = countries[selectedCountry]?.rate || 1;
-    
-    setConvertedPrices({
-      daily: Math.round(priceOptions.Daily * rate),
-      weekly: Math.round(priceOptions.Weekly * rate),
-      monthly: Math.round(priceOptions.Monthly * rate),
-      yearly: Math.round(priceOptions.Yearly * rate),
-    });
-  }, [selectedCountry]);
+  /**
+   * Country → rate map (same source every other payment uses).
+   */
+  const countries = getCountries();
+  const rate = countries[selectedCountry]?.rate || 1;
 
-  const getCurrentConvertedPrice = () => {
-    const period = getSubscriptionPeriod(price).toLowerCase();
-    return convertedPrices[period] || price;
-  };
+  /**
+   * 🔑 Country conversion — this is the piece that was missing.
+   * Converts the selected plan's base KES value into the selected
+   * country's currency using the same `rate` the other components use.
+   */
+  const getCurrentConvertedPrice = useCallback(() => {
+    return Math.round(price * rate);
+  }, [price, rate]);
 
-  const getCountryCode = () => {
-    const countries = getCountries();
-    return countries[selectedCountry]?.code || "KE";
-  };
+  /**
+   * Same conversion for every plan (used by the plan selector cards).
+   */
+  const convertedPlans = useMemo(
+    () =>
+      SUBSCRIPTION_PLANS.map((plan) => ({
+        ...plan,
+        convertedValue: Math.round(plan.value * rate),
+      })),
+    [rate]
+  );
 
-  const onPaymentAuthorized = (paymentData) => {
-    return new Promise((resolve) => {
-      setTimeout(() => {
-        resolve({ transactionState: "SUCCESS" });
-      }, 500);
-    });
-  };
+  /**
+   * Single source of truth for what gets sent to the parent.
+   * Called exactly once per successful payment.
+   */
+  const finalizePayment = useCallback(
+    (reference, amount) => {
+      if (isDoneRef.current) return;
+      isDoneRef.current = true;
 
-  const handleLoadPaymentData = async (paymentData) => {
-    setProcessing(true);
-
-    try {
-      setTransactionData({
-        type: 'credit',
-        amount: getCurrentConvertedPrice(),
-        period: getSubscriptionPeriod(price).toLowerCase(),
-        description: `${getSubscriptionPeriod(price)} VIP Subscription`,
-        category: 'Subscription',
-        plan: getSubscriptionPeriod(price),
+      const period = getSubscriptionPeriod(price);
+      const payload = {
+        type: "credit",
+        amount, // already converted
+        period: period.toLowerCase(),
+        description: `${period} VIP Subscription`,
+        category: "Subscription",
+        plan: period,
         currency: getCurrencyCode(),
         paymentMethod: "GPay",
-        reference: `VIP-${getSubscriptionPeriod(price)}-${Date.now()}`,
-      });
-    } catch (error) {
-      Swal.fire({
-        title: "Error",
-        text: "Payment was successful but upgrade failed. Please contact support.",
-        icon: "error",
-        confirmButtonText: "OK",
-      });
-    } finally {
-      setProcessing(false);
-    }
-  };
+        reference,
+      };
 
-  const handleCancel = (reason) => {
-    Swal.fire({
-      title: "Payment Cancelled",
-      text: "You cancelled the payment process.",
-      icon: "info",
-      confirmButtonText: "OK",
-    });
-  };
+      /*if (import.meta.env.DEV) {
+        console.log("[GPay] Finalizing transaction:", payload);
+      }*/
 
-  const handleError = (error) => {
-    console.error("Google Pay error:", error);
-    Swal.fire({
-      title: "Payment Error",
-      text: error.statusMessage || "Unable to process Google Pay payment. Please try again.",
-      icon: "error",
-      confirmButtonText: "OK",
-    });
-  };
+      setTransactionData(payload);
+    },
+    [price, getCurrencyCode, setTransactionData]
+  );
 
-  const handlePlanSelect = (planValue) => {
-    setPrice(planValue);
-  };
+  const getCountryCode = useCallback(() => {
+    return countries[selectedCountry]?.code || "KE";
+  }, [countries, selectedCountry]);
 
-  const getPaymentRequest = () => {
+  /**
+   * Called by @google-pay/button-react BEFORE the sheet opens.
+   * Uses the converted amount so the user is charged in their
+   * selected currency, not raw KES.
+   */
+  const getPaymentRequest = useCallback(() => {
     const amountToPay = getCurrentConvertedPrice();
     const currency = getCurrencyCode();
     const countryCode = getCountryCode();
@@ -148,7 +128,13 @@ export default function GooglePayments({setTransactionData}) {
           type: "CARD",
           parameters: {
             allowedAuthMethods: ["PAN_ONLY", "CRYPTOGRAM_3DS"],
-            allowedCardNetworks: ["MASTERCARD", "VISA", "AMEX", "DISCOVER", "JCB"],
+            allowedCardNetworks: [
+              "MASTERCARD",
+              "VISA",
+              "AMEX",
+              "DISCOVER",
+              "JCB",
+            ],
           },
           tokenizationSpecification: {
             type: "PAYMENT_GATEWAY",
@@ -166,7 +152,7 @@ export default function GooglePayments({setTransactionData}) {
       transactionInfo: {
         totalPriceStatus: "FINAL",
         totalPriceLabel: "Total",
-        totalPrice: amountToPay.toFixed(2),
+        totalPrice: Number(amountToPay).toFixed(2),
         currencyCode: currency,
         countryCode: countryCode,
       },
@@ -174,9 +160,112 @@ export default function GooglePayments({setTransactionData}) {
       emailRequired: true,
       shippingAddressRequired: false,
     };
-  };
+  }, [getCurrentConvertedPrice, getCurrencyCode, getCountryCode]);
 
-  const countries = getCountries();
+  /**
+   * Called by Google after the user confirms in the sheet.
+   * Returning SUCCESS dismisses the sheet; then onLoadPaymentData fires.
+   */
+  const onPaymentAuthorized = useCallback((paymentData) => {
+    return new Promise((resolve) => {
+      setTimeout(() => {
+        resolve({ transactionState: "SUCCESS" });
+      }, 500);
+    });
+  }, []);
+
+  /**
+   * Called after authorization with the full payment data.
+   * This is where we finalize the transaction exactly once,
+   * using the SAME converted amount that was charged.
+   */
+  const handleLoadPaymentData = useCallback(
+    async (paymentData) => {
+      if (isDoneRef.current) return;
+      setProcessing(true);
+
+      try {
+        const amountToPay = getCurrentConvertedPrice();
+        const reference =
+          paymentData?.paymentMethodData?.tokenizationData?.token?.slice?.(
+            0,
+            24
+          ) || `VIP-${getSubscriptionPeriod(price)}-${Date.now()}`;
+
+        // If you need to send the Google Pay token to your backend,
+        // do it here BEFORE calling finalizePayment:
+        //
+        // await fetch(`${API_BASE_URL}/api/googlepay/charge`, {
+        //   method: "POST",
+        //   headers: { "Content-Type": "application/json" },
+        //   body: JSON.stringify({
+        //     token: paymentData.paymentMethodData.tokenizationData.token,
+        //     amount: amountToPay,
+        //     currency: getCurrencyCode(),
+        //     userId: currentUser?.email,
+        //   }),
+        // });
+
+        finalizePayment(reference, amountToPay);
+      } catch (error) {
+        if (import.meta.env.DEV) {
+          console.error("[GPay] finalize failed", error);
+        }
+        Swal.fire({
+          title: "Error",
+          text: "Payment was successful but upgrade failed. Please contact support.",
+          icon: "error",
+          confirmButtonText: "OK",
+        });
+        // Allow retry since we didn't actually finalize
+        isDoneRef.current = false;
+      } finally {
+        setProcessing(false);
+      }
+    },
+    [
+      price,
+      getCurrencyCode,
+      currentUser,
+      finalizePayment,
+      getCurrentConvertedPrice,
+    ]
+  );
+
+  const handleCancel = useCallback(() => {
+    Swal.fire({
+      title: "Payment Cancelled",
+      text: "You cancelled the payment process.",
+      icon: "info",
+      confirmButtonText: "OK",
+    });
+  }, []);
+
+  const handleError = useCallback((error) => {
+    if (import.meta.env.DEV) {
+      console.error("[GPay] error", error);
+    }
+    Swal.fire({
+      title: "Payment Error",
+      text:
+        error?.statusMessage ||
+        "Unable to process Google Pay payment. Please try again.",
+      icon: "error",
+      confirmButtonText: "OK",
+    });
+  }, []);
+
+  const handlePlanSelect = useCallback(
+    (planValue) => {
+      setPrice(planValue);
+    },
+    [setPrice]
+  );
+
+  const currentPeriodLabel = getSubscriptionPeriod(price).toUpperCase();
+  const displayPrice = isLoadingRate
+    ? "Loading..."
+    : `${getSymbol()} ${getCurrentConvertedPrice()}`;
 
   return (
     <div className="google-pay-wrapper">
@@ -186,7 +275,9 @@ export default function GooglePayments({setTransactionData}) {
           className="selected-country"
           onClick={() => setShowCountrySelector(!showCountrySelector)}
         >
-          <span className="flag">{countries[selectedCountry]?.flag || "🌍"}</span>
+          <span className="flag">
+            {countries[selectedCountry]?.flag || "🌍"}
+          </span>
           <span className="country-name">{selectedCountry}</span>
           <span className="dropdown-arrow">
             {showCountrySelector ? "▲" : "▼"}
@@ -224,42 +315,34 @@ export default function GooglePayments({setTransactionData}) {
         )}
       </div>
 
-      {/* Subscription Plans Selector */}
+      {/* Subscription Plans Selector — now shows CONVERTED prices */}
       <div className="plan-selector">
-        {subscriptionPlans.map((plan) => {
-          const convertedPrice = convertedPrices[plan.id] || plan.value;
-          const currencySymbol = getSymbol();
-
-          return (
-            <label
-              key={plan.id}
-              className={`plan-option ${price === plan.value ? "active" : ""}`}
-            >
-              <input
-                type="radio"
-                name="subscription-plan"
-                value={plan.value}
-                checked={price === plan.value}
-                onChange={() => handlePlanSelect(plan.value)}
-              />
-              <span className="plan-label">{plan.label}</span>
-              <span className="plan-price">
-                {isLoadingRate
-                  ? "Loading..."
-                  : `${currencySymbol} ${Math.round(convertedPrice)}`}
-              </span>
-            </label>
-          );
-        })}
+        {convertedPlans.map((plan) => (
+          <label
+            key={plan.id}
+            className={`plan-option ${price === plan.value ? "active" : ""}`}
+          >
+            <input
+              type="radio"
+              name="subscription-plan"
+              value={plan.value}
+              checked={price === plan.value}
+              onChange={() => handlePlanSelect(plan.value)}
+            />
+            <span className="plan-label">{plan.label}</span>
+            <span className="plan-price">
+              {isLoadingRate
+                ? "Loading..."
+                : `${getSymbol()} ${plan.convertedValue}`}
+            </span>
+          </label>
+        ))}
       </div>
 
       {/* Google Pay Button */}
       <div className="google-pay">
         <h3>
-          GET {getSubscriptionPeriod(price).toUpperCase()} VIP FOR{" "}
-          {isLoadingRate
-            ? "Loading..."
-            : `${getSymbol()} ${Math.round(getCurrentConvertedPrice())}`}
+          GET {currentPeriodLabel} VIP FOR {displayPrice}
         </h3>
 
         {!processing && !isLoadingRate && (

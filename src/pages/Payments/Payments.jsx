@@ -131,7 +131,7 @@ export default function Payments() {
         );
       default:
         return (
-          <ErrorBoundary key="default">/*
+          <ErrorBoundary key="default">
             {getCurrencyCode() === "KES" ? <PaystackPaymentsV1 setTransactionData={setTransactionData}/> : (getCurrencyCode() === "NGN" ? <KoraPaymentsV1 setTransactionData={setTransactionData}/> : <FlutterwavePayments setTransactionData={setTransactionData}/>)}
           </ErrorBoundary>
         );
@@ -185,7 +185,7 @@ export default function Payments() {
               onChange={handlePaymentChange}
             />
             <label htmlFor="paypal"><div className="icons8-paypal-logo"/>PayPal</label>
-          </fieldset>
+          </fieldset>*/}
           <fieldset>
             <input
               name="payment-method"
@@ -205,7 +205,7 @@ export default function Payments() {
               />
               <span className="google-label">Google Pay</span>
             </label>
-          </fieldset>*/} 
+          </fieldset> 
           <fieldset>
             <input
               name="payment-method"
